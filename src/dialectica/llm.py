@@ -96,6 +96,9 @@ def _gemini_call(messages, model, system, schema, max_tokens=8192) -> Reply:
             raise ProviderError("Gemini rate limit or daily quota reached. Wait, or rerun with --resume "
                                 "and a lighter model, e.g. --model gemini-3.5-flash-lite.") from e
         raise
+    except errors.ServerError as e:
+        raise ProviderError(f"Gemini server error ({e.code}), likely overloaded. "
+                            "Try again later with --resume.") from e
     blocked = bool(resp.prompt_feedback and resp.prompt_feedback.block_reason)
     finish = ""
     if resp.candidates:

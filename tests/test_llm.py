@@ -42,3 +42,16 @@ def test_auto_provider(monkeypatch):
     assert llm.resolve_provider("auto") == "gemini"
     monkeypatch.delenv("GEMINI_API_KEY")
     assert llm.resolve_provider("auto") == "anthropic"
+
+
+def test_gemini_server_error_is_provider_error(monkeypatch):
+    import pytest
+    from google.genai import errors
+
+    class Busy:
+        def generate_content(self, **kw):
+            raise errors.ServerError(503, {"error": {"code": 503, "message": "busy", "status": "UNAVAILABLE"}})
+
+    monkeypatch.setattr(llm, "_gemini", SimpleNamespace(models=Busy()))
+    with pytest.raises(llm.ProviderError):
+        llm.chat([{"role": "user", "content": "x"}], provider="gemini")
