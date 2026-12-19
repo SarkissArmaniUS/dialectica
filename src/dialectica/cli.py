@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -118,7 +119,23 @@ def cmd_report(a):
     print(json.dumps(res, indent=2, ensure_ascii=False))
 
 
+def load_dotenv(path: str | Path = ".env") -> None:
+    """Load KEY=VALUE lines; existing env vars win."""
+    path = Path(path)
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip().removeprefix("export ").strip(), value.strip().strip("'\"")
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+
+
 def main(argv=None):
+    load_dotenv()
     p = argparse.ArgumentParser(prog="dialectica")
     sub = p.add_subparsers(dest="cmd", required=True)
     D = "data/seed/dialogues.jsonl"
