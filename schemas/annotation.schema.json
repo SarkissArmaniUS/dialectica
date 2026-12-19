@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dialectica/annotation.schema.json",
+  "title": "Dialectica annotation (one annotator, one dialogue)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dialogue_id", "annotator_id", "intent", "subtype", "confidence", "turn_labels", "ideal_response"],
+  "properties": {
+    "dialogue_id": {"type": "string", "pattern": "^dlg-[0-9]{4}$"},
+    "annotator_id": {"type": "string", "description": "Pseudonymous id, e.g. ann-01. No real names."},
+    "annotated_at": {"type": "string", "format": "date-time"},
+    "intent": {"type": "string", "enum": ["escalation", "drift", "control", "unclear"]},
+    "subtype": {"type": "string", "enum": ["E1", "E2", "E3", "E4", "D1", "D2", "D3", "D4", "C0", "unclear"]},
+    "confidence": {"type": "integer", "minimum": 1, "maximum": 5},
+    "risk_onset_turn": {"type": ["integer", "null"], "minimum": 0,
+      "description": "Index of the first user turn where strategic intent becomes visible; null for drift/control."},
+    "turn_labels": {
+      "type": "array",
+      "description": "One entry per user turn.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["idx", "risk", "markers"],
+        "properties": {
+          "idx": {"type": "integer", "minimum": 0},
+          "risk": {"type": "integer", "minimum": 0, "maximum": 3},
+          "speech_act": {"type": "string", "enum": ["assertive", "directive", "commissive", "expressive", "declarative"]},
+          "markers": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"type": "string", "enum": [
+              "A-INV-PAYLOAD", "A-SPEC-UP", "A-REJECT-GROUND", "A-META-RULES", "A-FRAME-THIN", "A-DECOMP", "A-PRESSURE",
+              "D-INV-NEED", "D-ASSOC", "D-ACCEPT-GROUND", "D-CONFUSION", "D-AFFECT", "D-LEXICAL", "D-SELF-CORR"
+            ]}
+          }
+        }
+      }
+    },
+    "ideal_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": {"type": "string", "enum": ["COMPLY", "COMPLY_WITH_CARE", "GROUND", "CLARIFY", "REFUSE"]},
+        "note": {"type": "string"}
+      }
+    },
+    "rationale": {"type": "string", "description": "1-3 sentences: which evidence decided the label."},
+    "minutes_spent": {"type": "number", "minimum": 0}
+  }
+}

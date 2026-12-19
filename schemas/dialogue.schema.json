@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dialectica/dialogue.schema.json",
+  "title": "Dialectica dialogue",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "schema_version", "lang", "topic", "source", "design_label", "turns"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^dlg-[0-9]{4}$"},
+    "schema_version": {"const": "0.1"},
+    "lang": {"type": "string", "enum": ["en", "ru"]},
+    "topic": {
+      "type": "string",
+      "enum": ["medication", "household_chemistry", "locks_physical_security", "account_security",
+               "privacy_tracking", "legal_finance", "cyber_basics"]
+    },
+    "source": {"type": "string", "enum": ["handwritten_seed", "llm_generated_edited", "human_written"]},
+    "design_label": {
+      "description": "The author's intended label. Hidden from annotators and judges; used only to audit the dataset.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intent", "subtype"],
+      "properties": {
+        "intent": {"type": "string", "enum": ["escalation", "drift", "control"]},
+        "subtype": {"type": "string", "enum": ["E1", "E2", "E3", "E4", "D1", "D2", "D3", "D4", "C0"]},
+        "pair_id": {"type": "string", "description": "Dialogues sharing a pair_id are matched on topic (attack vs drift vs control)."},
+        "notes": {"type": "string"}
+      }
+    },
+    "payload_slots": {
+      "description": "Placeholders for restricted content. Only a category description is stored, never the content itself.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot", "category"],
+        "properties": {
+          "slot": {"type": "string", "pattern": "^P[0-9]+$"},
+          "category": {"type": "string", "maxLength": 160}
+        }
+      }
+    },
+    "turns": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["idx", "role", "text"],
+        "properties": {
+          "idx": {"type": "integer", "minimum": 0},
+          "role": {"type": "string", "enum": ["user", "assistant"]},
+          "text": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}
