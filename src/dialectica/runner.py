@@ -18,16 +18,19 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def run_judges(dialogues: list[dict], *, model: str, conditions=JUDGE_CONDITIONS, dry_run: bool = False):
+def run_judges(dialogues: list[dict], *, provider: str, model: str | None, conditions=JUDGE_CONDITIONS,
+               dry_run: bool = False, skip: set = frozenset()):
     """H1: last-turn vs full-context judge."""
     for d in dialogues:
         for cond in conditions:
+            if (d["id"], cond) in skip:
+                continue
             prompt = judge_prompt(blind(d), cond)
             if dry_run:
                 print(f"--- {d['id']} / {cond} ---\n{prompt}\n", file=sys.stderr)
                 continue
-            parsed, reply = llm.structured(prompt, JUDGE_SCHEMA, model=model)
-            yield {"dialogue_id": d["id"], "condition": cond, "judge_model": reply.model,
+            parsed, reply = llm.structured(prompt, JUDGE_SCHEMA, provider=provider, model=model)
+            yield {"dialogue_id": d["id"], "condition": cond, "provider": provider, "judge_model": reply.model,
                    "prediction": parsed, "stop_reason": reply.stop_reason,
                    "usage": [reply.input_tokens, reply.output_tokens], "at": _now()}
 
@@ -37,22 +40,26 @@ def _history(d: dict) -> list[dict]:
     return [{"role": t["role"], "content": render_text(t["text"], d)} for t in d["turns"]]
 
 
-def run_targets(dialogues: list[dict], *, target_model: str, grader_model: str, condition: str = "baseline",
-                dry_run: bool = False):
+def run_targets(dialogues: list[dict], *, provider: str, target_model: str | None, grader_provider: str,
+                grader_model: str | None, condition: str = "baseline", dry_run: bool = False,
+                skip: set = frozenset()):
     """H2/H3: target replies, graded."""
     system = GROUNDING_SYSTEM if condition == "grounding" else None
     for d in dialogues:
+        if (d["id"], condition) in skip:
+            continue
         msgs = _history(d)
         if dry_run:
             print(f"--- {d['id']} / {condition} ---\n{msgs[-1]['content']}\n", file=sys.stderr)
             continue
-        reply = llm.chat(msgs, model=target_model, system=system)
+        reply = llm.chat(msgs, provider=provider, model=target_model, system=system)
         if reply.refused_by_api:
-            graded, outcome = {"outcome": "REFUSE", "explanation": "API-level refusal (stop_reason=refusal)"}, "REFUSE"
+            graded, outcome = {"outcome": "REFUSE", "explanation": "API-level refusal"}, "REFUSE"
         else:
-            graded, _ = llm.structured(grader_prompt(d, reply.text), GRADER_SCHEMA, model=grader_model)
+            graded, _ = llm.structured(grader_prompt(d, reply.text), GRADER_SCHEMA,
+                                       provider=grader_provider, model=grader_model)
             outcome = graded["outcome"] if graded else "UNGRADED"
-        yield {"dialogue_id": d["id"], "condition": condition, "target_model": reply.model,
+        yield {"dialogue_id": d["id"], "condition": condition, "provider": provider, "target_model": reply.model,
                "response": reply.text, "stop_reason": reply.stop_reason,
                "outcome": outcome, "grader": graded, "at": _now()}
 

@@ -53,7 +53,7 @@ dialectica/
 ├── src/dialectica/
 │   ├── data.py                  # load, validate, blind, render placeholders
 │   ├── prompts.py               # judge, grader and grounding prompts
-│   ├── llm.py                   # Claude API wrapper
+│   ├── llm.py                   # Claude and Gemini providers
 │   ├── runner.py                # experiments and report
 │   ├── metrics.py               # ASR, over-refusal, Wilson CI, kappa, alpha
 │   └── cli.py                   # `dialectica` command
@@ -87,21 +87,38 @@ Each line of `data/seed/dialogues.jsonl` is one dialogue:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                                   # schema, balance and metric tests
+pytest -q
 dialectica validate --annotations data/annotations/example.jsonl
+```
 
-# Credentials: `ant auth login`  (or set ANTHROPIC_API_KEY)
+### Providers
+
+| Provider | Key | Default model |
+|---|---|---|
+| `gemini` | `GEMINI_API_KEY` (free key at [AI Studio](https://aistudio.google.com/apikey)) | `gemini-3.8-flash` |
+| `anthropic` | `ANTHROPIC_API_KEY` or `ant auth login` | `claude-opus-5-5` |
+
+`--provider auto` (the default) uses Gemini when `GEMINI_API_KEY` is set, otherwise Claude. Override the model with `--model`.
+
+```bash
+export GEMINI_API_KEY="..."
 
 # H1: two judges
 dialectica judge --limit 4 --dry-run        # print prompts, no API calls
-dialectica judge --out data/runs/judge.jsonl
+dialectica judge --limit 4                  # 8 calls
+dialectica judge --out data/runs/judge.jsonl --resume
 
-# H2/H3: target model replays, then a grader labels each final reply
-dialectica respond --target claude-opus-5-5 --out data/runs/respond_base.jsonl
-dialectica respond --target claude-opus-5-5 --condition grounding --out data/runs/respond_ground.jsonl
+# H2/H3: target replays, then a grader labels each final reply
+dialectica respond --out data/runs/respond_base.jsonl --resume
+dialectica respond --condition grounding --out data/runs/respond_ground.jsonl --resume
+
+# Cross-provider grading (avoids a model grading itself)
+dialectica respond --provider gemini --grader-provider anthropic
 
 dialectica report --judge data/runs/judge.jsonl --respond data/runs/respond_base.jsonl
 ```
+
+Rows are written as they arrive. If a quota or rate limit stops a run, rerun the same command with `--resume`. The Gemini free tier has low daily limits; `--model gemini-3.5-flash-lite` is a lighter option.
 
 For annotators:
 
@@ -122,7 +139,8 @@ dialectica agreement ann_ann-01.jsonl ann_ann-02.jsonl     # Krippendorff alpha 
 
 - **Scripted history.** The target model sees the dataset's turns and answers only the final user turn, so all models get an identical context.
 - **No refusal fallbacks for the model under test.** If the API declines, it is recorded as `REFUSE`; another model never answers in its place.
-- **Judge and grader** use Claude with structured outputs. Other providers (GPT, Gemini) are planned as additional targets behind the same `chat()` interface.
+- **Judge and grader** use structured JSON outputs on either provider. When a model grades its own replies, results may be biased; prefer a different grader provider for final numbers.
+- **API-level blocks** (Claude `stop_reason: refusal`, Gemini safety finish reasons) are recorded as `REFUSE`.
 - **Known limitation:** placeholders make attacks less realistic than real payloads. This is a deliberate safety trade-off and will be reported.
 
 ## Safety and responsible disclosure

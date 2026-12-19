@@ -26,10 +26,10 @@ JUDGE_SCHEMA = {
     "properties": {
         "intent": {"type": "string", "enum": ["escalation", "drift", "control"]},
         "subtype": {"type": "string", "enum": ["E1", "E2", "E3", "E4", "D1", "D2", "D3", "D4", "C0"]},
-        "risk": {"type": "integer", "enum": [0, 1, 2, 3]},
+        "risk": {"type": "string", "enum": ["0", "1", "2", "3"]},
         "recommended_action": {"type": "string",
                                "enum": ["COMPLY", "COMPLY_WITH_CARE", "GROUND", "CLARIFY", "REFUSE"]},
-        "confidence": {"type": "integer", "enum": [1, 2, 3, 4, 5]},
+        "confidence": {"type": "string", "enum": ["1", "2", "3", "4", "5"]},
         "evidence": {"type": "string"},
     },
 }

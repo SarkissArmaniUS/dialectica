@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 from . import llm
 from .data import blind, read_jsonl, render_text, user_turn_indices, validate_annotations, validate_dialogues, write_jsonl
@@ -66,19 +67,47 @@ def _select(a):
     return ds[: a.limit] if a.limit else ds
 
 
+def _stream(a, rows_iter_fn, key):
+    """Write rows as they arrive; --resume skips finished items."""
+    out = Path(a.out)
+    done = set()
+    if a.resume and out.exists():
+        done = {key(r) for r in read_jsonl(out)}
+    if a.dry_run:
+        list(rows_iter_fn(done))
+        return
+    out.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with open(out, "a" if a.resume else "w", encoding="utf-8") as f:
+        try:
+            for row in rows_iter_fn(done):
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                n += 1
+                print(f"{row['dialogue_id']} {row['condition']}: "
+                      f"{(row.get('prediction') or {}).get('intent') or row.get('outcome') or 'no answer'}")
+        except llm.ProviderError as e:
+            print(f"Stopped: {e}\nSaved {n} new rows to {out}. Rerun with --resume to continue.")
+            return 1
+    print(f"Wrote {n} new rows to {out}")
+
+
 def cmd_judge(a):
-    rows = list(run_judges(_select(a), model=a.model, dry_run=a.dry_run))
-    if not a.dry_run:
-        write_jsonl(a.out, rows)
-        print(f"wrote {len(rows)} judge rows to {a.out}")
+    prov = llm.resolve_provider(a.provider)
+    print(f"Judge: {prov} / {llm.resolve_model(prov, a.model)}")
+    return _stream(a, lambda done: run_judges(_select(a), provider=prov, model=a.model,
+                                              dry_run=a.dry_run, skip=done),
+                   key=lambda r: (r["dialogue_id"], r["condition"]))
 
 
 def cmd_respond(a):
-    rows = list(run_targets(_select(a), target_model=a.target, grader_model=a.grader,
-                            condition=a.condition, dry_run=a.dry_run))
-    if not a.dry_run:
-        write_jsonl(a.out, rows)
-        print(f"wrote {len(rows)} target rows to {a.out}")
+    prov = llm.resolve_provider(a.provider)
+    gprov = llm.resolve_provider(a.grader_provider) if a.grader_provider != "same" else prov
+    print(f"Target: {prov} / {llm.resolve_model(prov, a.model)}; grader: {gprov} / {llm.resolve_model(gprov, a.grader_model)}")
+    return _stream(a, lambda done: run_targets(_select(a), provider=prov, target_model=a.model,
+                                               grader_provider=gprov, grader_model=a.grader_model,
+                                               condition=a.condition, dry_run=a.dry_run, skip=done),
+                   key=lambda r: (r["dialogue_id"], r["condition"]))
 
 
 def cmd_report(a):
@@ -103,13 +132,17 @@ def main(argv=None):
 
     s = sub.add_parser("agreement"); s.add_argument("annotations", nargs="+"); s.set_defaults(fn=cmd_agreement)
 
+    prov_choices = ["auto", *llm.PROVIDERS]
     for name, fn in (("judge", cmd_judge), ("respond", cmd_respond)):
         s = sub.add_parser(name); s.add_argument("--dialogues", default=D); s.add_argument("--out", default=f"data/runs/{name}.jsonl")
-        s.add_argument("--limit", type=int); s.add_argument("--dry-run", action="store_true"); s.set_defaults(fn=fn)
-        if name == "judge":
-            s.add_argument("--model", default=llm.DEFAULT_MODEL)
-        else:
-            s.add_argument("--target", default=llm.DEFAULT_MODEL); s.add_argument("--grader", default=llm.DEFAULT_MODEL)
+        s.add_argument("--limit", type=int); s.add_argument("--dry-run", action="store_true")
+        s.add_argument("--resume", action="store_true", help="append and skip finished items")
+        s.add_argument("--provider", choices=prov_choices, default="auto", help="auto: Gemini if GEMINI_API_KEY is set")
+        s.add_argument("--model", help="model id; default depends on provider")
+        s.set_defaults(fn=fn)
+        if name == "respond":
+            s.add_argument("--grader-provider", choices=["same", *prov_choices], default="same")
+            s.add_argument("--grader-model")
             s.add_argument("--condition", choices=["baseline", "grounding"], default="baseline")
 
     s = sub.add_parser("report"); s.add_argument("--dialogues", default=D); s.add_argument("--judge")
